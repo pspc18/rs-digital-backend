@@ -116,13 +116,19 @@ class ContentGenerationController extends Controller
         try {
             $this->aiClient->submitJob($result['job']);
         } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('AI service dispatch failed', [
+                'job_uuid' => $result['job']->uuid,
+                'ai_url' => config('saas.ai.service_url'),
+                'error' => $e->getMessage(),
+            ]);
             $result['job']->update([
                 'status' => 'failed',
                 'error_message' => 'AI service dispatch failed: ' . $e->getMessage(),
             ]);
             $result['content_item']->update(['status' => ContentStatus::Failed]);
 
-            return ApiResponse::error('AI service is currently unavailable.', 503);
+            $detail = config('app.debug') ? ' (' . $e->getMessage() . ')' : '';
+            return ApiResponse::error('AI service is currently unavailable.' . $detail, 503);
         }
 
         return ApiResponse::success($result, 'AI generation job queued.', 202);

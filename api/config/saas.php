@@ -11,9 +11,9 @@ return [
     ],
 
     'ai' => [
-        'service_url' => rtrim((string) env('AI_SERVICE_URL', 'http://ai-api:8001'), '/'),
-        'internal_secret' => (string) env('AI_INTERNAL_SECRET', ''),
-        'callback_url' => (string) env('AI_CALLBACK_URL', 'http://api:8000/api/v1/internal/ai/callback'),
+        'service_url' => rtrim((string) env('AI_SERVICE_URL', 'http://127.0.0.1:8001'), '/'),
+        'internal_secret' => (string) env('AI_INTERNAL_SECRET', 'change_me_hmac_shared_secret_32chars_min'),
+        'callback_url' => (string) env('AI_CALLBACK_URL', 'http://127.0.0.1:8000/api/v1/internal/ai/callback'),
         'timeout_seconds' => (int) env('AI_REQUEST_TIMEOUT_SECONDS', 30),
     ],
 
