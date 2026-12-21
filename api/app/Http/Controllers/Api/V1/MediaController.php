@@ -10,7 +10,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MediaController extends Controller
 {
@@ -52,15 +55,37 @@ class MediaController extends Controller
 
         $ttl = now()->addMinutes((int) config('saas.media.signed_url_ttl_minutes', 30));
 
-        try {
-            $url = Storage::disk($media->disk)->temporaryUrl($media->path, $ttl);
-        } catch (\Throwable) {
-            $url = Storage::disk($media->disk)->url($media->path);
+        return ApiResponse::success([
+            'url' => self::resolveSignedUrl($media, $ttl),
+            'expires_at' => $ttl->toIso8601String(),
+        ]);
+    }
+
+    public static function resolveSignedUrl(MediaAsset $media, \DateTimeInterface $ttl): string
+    {
+        if ($media->disk === 's3') {
+            try {
+                return Storage::disk('s3')->temporaryUrl($media->path, $ttl);
+            } catch (\Throwable) {
+                // Fall back to signed API stream route
+            }
         }
 
-        return ApiResponse::success([
-            'url' => $url,
-            'expires_at' => $ttl->toIso8601String(),
+        return URL::temporarySignedRoute('api.v1.media.stream', $ttl, ['media' => $media->uuid]);
+    }
+
+    public function stream(MediaAsset $media): BinaryFileResponse|StreamedResponse
+    {
+        if (is_file($media->path)) {
+            return response()->file($media->path, [
+                'Content-Type' => $media->mime_type ?: 'application/octet-stream',
+            ]);
+        }
+
+        abort_unless(Storage::disk($media->disk)->exists($media->path), 404);
+
+        return Storage::disk($media->disk)->response($media->path, null, [
+            'Content-Type' => $media->mime_type ?: 'application/octet-stream',
         ]);
     }
 }

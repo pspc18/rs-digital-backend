@@ -44,17 +44,13 @@ class ContentController extends Controller
 
         $content->load(['currentVersion', 'versions', 'mediaAssets', 'approvals.reviewer:id,uuid,name', 'platforms.socialAccount']);
 
-        $mediaUrls = $content->mediaAssets->map(function ($asset) {
-            try {
-                $url = Storage::disk($asset->disk)->temporaryUrl($asset->path, now()->addMinutes(30));
-            } catch (\Throwable) {
-                $url = Storage::disk($asset->disk)->url($asset->path);
-            }
+        $ttl = now()->addMinutes((int) config('saas.media.signed_url_ttl_minutes', 30));
+        $mediaUrls = $content->mediaAssets->map(function ($asset) use ($ttl) {
             return [
                 'uuid' => $asset->uuid,
                 'type' => $asset->type,
                 'role' => $asset->pivot->role,
-                'url' => $url,
+                'url' => MediaController::resolveSignedUrl($asset, $ttl),
             ];
         });
 

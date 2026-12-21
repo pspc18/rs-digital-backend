@@ -30,6 +30,11 @@ Route::prefix('v1')->group(function () {
     // Internal Private-Network AI Callback (HMAC-SHA256 verified)
     Route::post('/internal/ai/callback', [ContentGenerationController::class, 'internalCallback']);
 
+    // Signed temporary media streaming (supports both local and private S3 assets)
+    Route::get('/media/{media}/stream', [MediaController::class, 'stream'])
+        ->middleware('signed')
+        ->name('api.v1.media.stream');
+
     // Authenticated Routes
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
