@@ -11,75 +11,56 @@ from app.providers.base import VideoProvider
 
 class GeminiVeoVideoProvider(VideoProvider):
     """
-    Generates true AI video using Google Gemini API (Veo `predictLongRunning`).
+    Generates true AI video using the official Google GenAI SDK (Veo).
     Requires a paid Google AI Studio API key (`AIza...` with Tier 1+ billing).
     Falls back to FFmpegSlideshowVideoProvider if key is missing or Veo returns an error.
     """
-
-    BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
     def assemble(self, context: dict[str, Any], output_path: str) -> dict[str, Any]:
         api_key = settings.active_gemini_key
         if not api_key:
             return FFmpegSlideshowVideoProvider().assemble(context, output_path)
 
-        prompt = str(
-            context.get("prompt")
-            or context.get("script_text")
-            or f"Cinematic promotional advertisement for {context.get('business_name', 'brand')}: {context.get('headline', '')}"
-        )
+        business_name = str(context.get("business_name") or "Brand")
+        category = str(context.get("category") or "Business")
+        user_prompt = str(context.get("prompt") or context.get("headline") or "")
+        offer = str(context.get("promotion_text") or "")
+        script = str(context.get("script_text") or "")
+
+        veo_prompt = (
+            f"Vertical 9:16 high-energy Instagram Reels promotional ad for '{business_name}' ({category}). "
+            f"{user_prompt}. "
+            + (f"Offer/Headline: {offer}. " if offer else "")
+            + (f"Voiceover/Script: {script}. " if script else "")
+            + "Dynamic camera movement, crisp commercial lighting, upbeat background music, clean bold text overlays in center safe zone."
+        ).strip()
 
         try:
-            headers = {
-                "x-goog-api-key": api_key,
-                "Content-Type": "application/json",
-            }
-            init_res = httpx.post(
-                f"{self.BASE_URL}/models/{settings.gemini_video_model}:predictLongRunning",
-                headers=headers,
-                json={
-                    "instances": [{"prompt": prompt}],
-                    "parameters": {
-                        "aspectRatio": "9:16",
-                        "durationSeconds": 8,
-                    },
-                },
-                timeout=30.0,
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=api_key)
+            operation = client.models.generate_videos(
+                model=settings.gemini_video_model,
+                prompt=veo_prompt,
+                config=types.GenerateVideosConfig(
+                    aspect_ratio="9:16",
+                    person_generation="allow_adult",
+                ),
             )
-            init_res.raise_for_status()
-            op_name = init_res.json()["name"]
 
-            # Poll long-running operation (up to 4 minutes)
-            video_uri = None
-            for _ in range(48):
-                time.sleep(5)
-                poll_res = httpx.get(
-                    f"{self.BASE_URL}/{op_name}",
-                    headers={"x-goog-api-key": api_key},
-                    timeout=30.0,
-                )
-                poll_res.raise_for_status()
-                poll_data = poll_res.json()
-                if poll_data.get("done"):
-                    if "error" in poll_data:
-                        raise RuntimeError(str(poll_data["error"]))
-                    samples = (
-                        poll_data.get("response", {})
-                        .get("generateVideoResponse", {})
-                        .get("generatedSamples", [])
-                    )
-                    if samples and samples[0].get("video", {}).get("uri"):
-                        video_uri = samples[0]["video"]["uri"]
+            for _ in range(36):
+                if operation.done:
                     break
+                time.sleep(10)
+                operation = client.operations.get(operation)
 
-            if not video_uri:
-                raise RuntimeError("Veo operation completed without returning a video URI.")
+            if not operation.done or not operation.response or not operation.response.generated_videos:
+                raise RuntimeError("Veo operation did not return a generated video.")
 
-            with httpx.Client(timeout=60.0, follow_redirects=True) as client:
-                dl = client.get(video_uri, headers={"x-goog-api-key": api_key})
-                dl.raise_for_status()
-                with open(output_path, "wb") as f:
-                    f.write(dl.content)
+            generated_video = operation.response.generated_videos[0]
+            client.files.download(file=generated_video.video)
+            generated_video.video.save(output_path)
 
             return {
                 "provider": "gemini_veo",
