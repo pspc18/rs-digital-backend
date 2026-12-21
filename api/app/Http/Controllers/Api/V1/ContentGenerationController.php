@@ -40,13 +40,24 @@ class ContentGenerationController extends Controller
         Gate::authorize('editContent', $business);
 
         $validated = $request->validate([
-            'job_type' => ['required', 'string', 'in:text,poster,video,voiceover'],
-            'title' => ['required', 'string', 'max:200'],
+            'job_type' => ['nullable', 'string', 'in:auto,text,poster,video,voiceover'],
+            'prompt' => ['nullable', 'string', 'max:2000'],
+            'title' => ['nullable', 'string', 'max:200'],
             'objective' => ['nullable', 'string', 'max:255'],
             'promotion_text' => ['nullable', 'string', 'max:500'],
             'price' => ['nullable', 'numeric', 'min:0'],
+            'duration_seconds' => ['nullable', 'integer', 'min:5', 'max:60'],
             'provider' => ['nullable', 'string', 'max:64'],
         ]);
+
+        $prompt = trim((string) ($validated['prompt'] ?? ''));
+        $requestedType = $validated['job_type'] ?? 'auto';
+        $jobType = $requestedType === 'auto' ? $this->detectIntentFromPrompt($prompt) : $requestedType;
+
+        $title = trim((string) ($validated['title'] ?? ''));
+        if ($title === '') {
+            $title = $prompt !== '' ? Str::limit($prompt, 60) : strtoupper($jobType) . ' Campaign';
+        }
 
         $sub = $business->subscription;
         if ($sub && $sub->remainingCredits() < 1) {
@@ -64,26 +75,28 @@ class ContentGenerationController extends Controller
             'brand_tone' => $profile?->brand_tone ?? 'professional',
             'primary_language' => $profile?->primary_language ?? 'en',
             'brand_colors' => $profile?->brand_colors,
+            'prompt' => $prompt,
             'objective' => $validated['objective'] ?? 'brand awareness',
-            'promotion_text' => $validated['promotion_text'] ?? '',
+            'promotion_text' => $validated['promotion_text'] ?? $prompt,
             'price' => $validated['price'] ?? null,
-            'headline' => $validated['title'],
+            'duration_seconds' => (int) ($validated['duration_seconds'] ?? ($jobType === 'video' ? 30 : 10)),
+            'headline' => $title,
         ];
 
-        $result = DB::transaction(function () use ($business, $request, $validated, $inputPayload, $sub) {
+        $result = DB::transaction(function () use ($business, $request, $validated, $jobType, $title, $inputPayload, $sub) {
             $job = GenerationJob::create([
                 'business_id' => $business->id,
                 'user_id' => $request->user()->id,
-                'job_type' => $validated['job_type'],
-                'queue' => self::QUEUE_MAP[$validated['job_type']],
-                'provider' => $validated['provider'] ?? null,
+                'job_type' => $jobType,
+                'queue' => self::QUEUE_MAP[$jobType],
+                'provider' => $validated['provider'] ?? 'gemini',
                 'status' => 'queued',
                 'progress' => 0,
                 'idempotency_key' => (string) Str::uuid(),
                 'input_payload' => $inputPayload,
             ]);
 
-            $contentType = match ($validated['job_type']) {
+            $contentType = match ($jobType) {
                 'poster' => 'poster',
                 'video' => 'reel',
                 default => 'post',
@@ -93,7 +106,7 @@ class ContentGenerationController extends Controller
                 'business_id' => $business->id,
                 'created_by' => $request->user()->id,
                 'generation_job_id' => $job->id,
-                'title' => $validated['title'],
+                'title' => $title,
                 'content_type' => $contentType,
                 'status' => ContentStatus::Generating,
             ]);
@@ -101,7 +114,7 @@ class ContentGenerationController extends Controller
             UsageLog::create([
                 'business_id' => $business->id,
                 'user_id' => $request->user()->id,
-                'resource_type' => 'ai_' . $validated['job_type'],
+                'resource_type' => 'ai_' . $jobType,
                 'units' => 1,
                 'generation_job_id' => $job->id,
             ]);
@@ -132,6 +145,23 @@ class ContentGenerationController extends Controller
         }
 
         return ApiResponse::success($result, 'AI generation job queued.', 202);
+    }
+
+    private function detectIntentFromPrompt(string $prompt): string
+    {
+        $lower = Str::lower($prompt);
+
+        if (Str::contains($lower, ['video', 'reel', '30 sec', '30s', 'clip', 'promo video'])) {
+            return 'video';
+        }
+        if (Str::contains($lower, ['banner', 'poster', 'flyer', 'image', 'creative', 'graphic'])) {
+            return 'poster';
+        }
+        if (Str::contains($lower, ['voice', 'voiceover', 'audio', 'speech'])) {
+            return 'voiceover';
+        }
+
+        return 'text';
     }
 
     public function jobStatus(Business $business, GenerationJob $job): JsonResponse

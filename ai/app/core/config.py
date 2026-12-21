@@ -11,11 +11,12 @@ class Settings(BaseSettings):
     celery_broker_url: str = "redis://127.0.0.1:6379/1"
     celery_result_backend: str = "redis://127.0.0.1:6379/2"
 
-    # External AI Providers (optional; fallback to deterministic local providers)
-    openai_api_key: str = ""
-    anthropic_api_key: str = ""
-    elevenlabs_api_key: str = ""
-    ai_default_text_provider: str = "template"
+    # Google Gemini API (Primary AI Provider)
+    google_ai_api_key: str = ""
+    gemini_api_key: str = ""
+    gemini_text_model: str = "gemini-2.5-flash"
+
+    ai_default_text_provider: str = "gemini"
     ai_default_image_provider: str = "pillow_template"
     ai_default_video_provider: str = "ffmpeg_slideshow"
     ai_default_voice_provider: str = "local_tts"
@@ -28,6 +29,10 @@ class Settings(BaseSettings):
     aws_endpoint: str = ""
 
     tmp_dir: str = os.path.join(tempfile.gettempdir(), "rs_digital_ai")
+
+    @property
+    def active_gemini_key(self) -> str:
+        return self.google_ai_api_key or self.gemini_api_key
 
 
 settings = Settings()
