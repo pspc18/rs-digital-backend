@@ -7,7 +7,12 @@ from app.providers.base import VideoProvider
 
 
 class FFmpegSlideshowVideoProvider(VideoProvider):
-    """Assembles a 30-second multi-scene promotional MP4 video using FFmpeg."""
+    """
+    Assembles a dynamic 30-second promotional MP4 ad video using FFmpeg:
+    - Ken Burns smooth zoom motion per scene
+    - Natural spoken voiceover audio track (AAC)
+    - 1080x1920 vertical Reels/Shorts format
+    """
 
     def assemble(self, context: dict[str, Any], output_path: str) -> dict[str, Any]:
         image_paths: list[str] = context.get("image_paths") or []
@@ -23,32 +28,54 @@ class FFmpegSlideshowVideoProvider(VideoProvider):
         if not image_paths:
             raise ValueError("At least one image_path is required to assemble promotional video.")
 
-        per_scene = max(1.0, duration / len(image_paths))
-        concat_file = os.path.join(os.path.dirname(output_path), "scenes.txt")
-        with open(concat_file, "w", encoding="utf-8") as f:
-            for img in image_paths:
-                safe_img = img.replace("'", "'\\''")
-                f.write(f"file '{safe_img}'\n")
-                f.write(f"duration {per_scene:.2f}\n")
-            safe_last = image_paths[-1].replace("'", "'\\''")
-            f.write(f"file '{safe_last}'\n")
+        per_scene = max(2.0, duration / len(image_paths))
+        fps = 24
+        frames_per_scene = int(per_scene * fps)
+        work_dir = os.path.dirname(output_path)
 
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", concat_file,
-        ]
-        if audio_path:
-            cmd.extend(["-i", audio_path, "-shortest"])
+        # Render each scene with smooth Ken Burns zoom motion into intermediate clips
+        clip_paths: list[str] = []
+        for idx, img in enumerate(image_paths):
+            clip_path = os.path.join(work_dir, f"clip_{idx}.mp4")
+            zoom_expr = "min(zoom+0.0012,1.12)" if idx % 2 == 0 else "if(eq(on,1),1.12,max(1.0,zoom-0.0012))"
+            vf = (
+                f"scale=1280:2276:force_original_aspect_ratio=increase,"
+                f"crop=1280:2276,"
+                f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d={frames_per_scene}:s=1080x1920:fps={fps},format=yuv420p"
+            )
+            subprocess.run(
+                [
+                    "ffmpeg", "-y",
+                    "-loop", "1",
+                    "-i", img,
+                    "-vf", vf,
+                    "-t", f"{per_scene:.2f}",
+                    "-c:v", "libx264",
+                    "-preset", "ultrafast",
+                    "-an",
+                    clip_path,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            clip_paths.append(clip_path)
+
+        concat_file = os.path.join(work_dir, "clips.txt")
+        with open(concat_file, "w", encoding="utf-8") as f:
+            for cp in clip_paths:
+                safe_cp = cp.replace("'", "'\\''")
+                f.write(f"file '{safe_cp}'\n")
+
+        cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_file]
+        if audio_path and os.path.isfile(audio_path):
+            cmd.extend(["-i", audio_path, "-c:a", "aac", "-b:a", "128k"])
 
         cmd.extend([
             "-t", str(duration),
-            "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-r", "24",
+            "-c:v", "copy",
             "-movflags", "+faststart",
             output_path,
         ])
@@ -56,7 +83,7 @@ class FFmpegSlideshowVideoProvider(VideoProvider):
         subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=180)
 
         return {
-            "provider": "ffmpeg_slideshow",
+            "provider": "ffmpeg_dynamic_ad",
             "duration_seconds": duration,
             "scenes_count": len(image_paths),
             "mime_type": "video/mp4",

@@ -1,5 +1,6 @@
 import os
 from typing import Any
+import httpx
 from PIL import Image
 
 from app.core.config import settings
@@ -16,6 +17,22 @@ def _job_dir(job_uuid: str) -> str:
     path = os.path.join(settings.tmp_dir, job_uuid)
     os.makedirs(path, exist_ok=True)
     return path
+
+
+def _download_reference_images(urls: list[str], work_dir: str) -> list[str]:
+    local_paths: list[str] = []
+    for idx, url in enumerate(urls[:6]):
+        try:
+            dest = os.path.join(work_dir, f"ref_{idx}.jpg")
+            with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+                r = client.get(url)
+                r.raise_for_status()
+                with open(dest, "wb") as f:
+                    f.write(r.content)
+            local_paths.append(dest)
+        except Exception:
+            pass
+    return local_paths
 
 
 def _complete_and_callback(
@@ -51,6 +68,7 @@ def process_generation_job(self, job_data: dict[str, Any]) -> dict[str, Any]:
 
     storage = StorageService()
     work_dir = _job_dir(job_uuid)
+    ref_images = _download_reference_images(payload.get("media_urls") or [], work_dir)
 
     try:
         if job_type == "text":
@@ -64,7 +82,8 @@ def process_generation_job(self, job_data: dict[str, Any]) -> dict[str, Any]:
                 **payload,
                 "headline": (scenes[0].get("headline") if scenes else None) or payload.get("headline"),
                 "promotion_text": (scenes[0].get("subtext") if scenes else None) or payload.get("promotion_text"),
-                "cta": (scenes[0].get("cta") if scenes else None) or "Learn More",
+                "cta": (scenes[0].get("cta") if scenes else None) or "Shop Now",
+                "background_image_path": ref_images[0] if ref_images else None,
             }
             out_file = os.path.join(work_dir, "poster.png")
             meta = get_image_provider(provider_name).generate_poster(poster_payload, out_file)
@@ -79,13 +98,16 @@ def process_generation_job(self, job_data: dict[str, Any]) -> dict[str, Any]:
             return _complete_and_callback(callback_url, job_uuid, "completed", meta)
 
         if job_type == "voiceover":
-            out_file = os.path.join(work_dir, "voiceover.wav")
+            out_file = os.path.join(work_dir, "voiceover.mp3")
             script = str(payload.get("script_text") or payload.get("prompt") or "Promotional message.")
             meta = get_voice_provider(provider_name).synthesize(script, out_file, payload)
+            actual_path = meta.get("output_path", out_file)
+            mime = meta.get("mime_type", "audio/mpeg")
+            ext = "mp3" if mime == "audio/mpeg" else "wav"
             uploaded = storage.upload_file(
-                out_file,
-                f"businesses/{business_uuid}/generated/{job_uuid}/voiceover.wav",
-                "audio/wav",
+                actual_path,
+                f"businesses/{business_uuid}/generated/{job_uuid}/voiceover.{ext}",
+                mime,
             )
             meta["asset"] = uploaded
             return _complete_and_callback(callback_url, job_uuid, "completed", meta)
@@ -101,6 +123,7 @@ def process_generation_job(self, job_data: dict[str, Any]) -> dict[str, Any]:
             img_provider = get_image_provider()
             for idx, scene in enumerate(scenes):
                 frame_file = os.path.join(work_dir, f"frame_{idx}.png")
+                bg_path = ref_images[idx % len(ref_images)] if ref_images else None
                 img_provider.generate_poster(
                     {
                         **payload,
@@ -109,18 +132,24 @@ def process_generation_job(self, job_data: dict[str, Any]) -> dict[str, Any]:
                         "headline": scene.get("headline") or payload.get("headline"),
                         "promotion_text": scene.get("subtext") or payload.get("promotion_text"),
                         "cta": scene.get("cta") or "Learn More",
+                        "background_image_path": bg_path,
                     },
                     frame_file,
                 )
                 image_paths.append(frame_file)
 
-            audio_file = os.path.join(work_dir, "voiceover.wav")
+            audio_file = os.path.join(work_dir, "voiceover.mp3")
             script = str(text_out.get("script_text") or payload.get("prompt") or "Promotional video.")
-            get_voice_provider().synthesize(script, audio_file, {"duration_seconds": duration})
+            voice_meta = get_voice_provider().synthesize(
+                script,
+                audio_file,
+                {**payload, "duration_seconds": duration},
+            )
+            actual_audio = voice_meta.get("output_path", audio_file)
 
             video_file = os.path.join(work_dir, "promo.mp4")
             meta = get_video_provider(provider_name).assemble(
-                {**payload, "image_paths": image_paths, "audio_path": audio_file, "duration_seconds": duration},
+                {**payload, "image_paths": image_paths, "audio_path": actual_audio, "duration_seconds": duration},
                 video_file,
             )
             uploaded = storage.upload_file(
@@ -132,6 +161,7 @@ def process_generation_job(self, job_data: dict[str, Any]) -> dict[str, Any]:
             meta["caption"] = text_out.get("caption")
             meta["hashtags"] = text_out.get("hashtags")
             meta["script_text"] = script
+            meta["voice_provider"] = voice_meta.get("provider")
             return _complete_and_callback(callback_url, job_uuid, "completed", meta)
 
         if job_type == "resize":

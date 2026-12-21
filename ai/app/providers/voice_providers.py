@@ -1,4 +1,6 @@
+import asyncio
 import math
+import os
 import struct
 import wave
 from typing import Any
@@ -32,8 +34,38 @@ def _fmt_ts(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+class EdgeTTSVoiceProvider(VoiceProvider):
+    """Natural neural TTS voiceover using Microsoft Edge-TTS (no GPU required)."""
+
+    def synthesize(self, text: str, output_path: str, context: dict[str, Any]) -> dict[str, Any]:
+        import edge_tts
+
+        lang = str(context.get("primary_language", "en")).lower()
+        voice = "en-IN-NeerjaNeural" if lang.startswith("hi") or "india" in str(context.get("location", "")).lower() else "en-US-AriaNeural"
+        voice = str(context.get("voice_name") or voice)
+
+        mp3_path = output_path if output_path.endswith(".mp3") else os.path.splitext(output_path)[0] + ".mp3"
+
+        async def _run() -> None:
+            communicate = edge_tts.Communicate(text, voice)
+            await communicate.save(mp3_path)
+
+        asyncio.run(_run())
+
+        duration = float(context.get("duration_seconds", 30.0))
+        srt_content = build_srt_from_text(text, duration)
+        return {
+            "provider": "edge_tts",
+            "voice": voice,
+            "duration_seconds": duration,
+            "mime_type": "audio/mpeg",
+            "output_path": mp3_path,
+            "srt_content": srt_content,
+        }
+
+
 class LocalWaveVoiceProvider(VoiceProvider):
-    """Generates a valid PCM WAV audio track + SRT subtitles without requiring GPU."""
+    """Offline fallback WAV audio track + SRT subtitles."""
 
     def synthesize(self, text: str, output_path: str, context: dict[str, Any]) -> dict[str, Any]:
         duration = float(context.get("duration_seconds", 5.0))
@@ -44,7 +76,6 @@ class LocalWaveVoiceProvider(VoiceProvider):
             wav_file.setnchannels(1)
             wav_file.setsampwidth(2)
             wav_file.setframerate(sample_rate)
-            # Soft ambient tone (low volume) so FFmpeg muxing always has a valid audio stream
             frames = bytearray()
             for i in range(num_samples):
                 val = int(400 * math.sin(2.0 * math.pi * 220.0 * i / sample_rate))
@@ -61,5 +92,19 @@ class LocalWaveVoiceProvider(VoiceProvider):
         }
 
 
+class SafeNeuralVoiceProvider(VoiceProvider):
+    """Tries Edge-TTS for natural speech and falls back to local WAV if network/TTS fails."""
+
+    def synthesize(self, text: str, output_path: str, context: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return EdgeTTSVoiceProvider().synthesize(text, output_path, context)
+        except Exception as exc:
+            res = LocalWaveVoiceProvider().synthesize(text, output_path, context)
+            res["tts_warning"] = f"{type(exc).__name__}: {exc}"
+            return res
+
+
 def get_voice_provider(name: str | None = None) -> VoiceProvider:
-    return LocalWaveVoiceProvider()
+    if name == "local_tts":
+        return LocalWaveVoiceProvider()
+    return SafeNeuralVoiceProvider()

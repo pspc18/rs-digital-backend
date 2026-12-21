@@ -47,6 +47,8 @@ class ContentGenerationController extends Controller
             'promotion_text' => ['nullable', 'string', 'max:500'],
             'price' => ['nullable', 'numeric', 'min:0'],
             'duration_seconds' => ['nullable', 'integer', 'min:5', 'max:60'],
+            'media_asset_uuids' => ['nullable', 'array', 'max:6'],
+            'media_asset_uuids.*' => ['string'],
             'provider' => ['nullable', 'string', 'max:64'],
         ]);
 
@@ -62,6 +64,17 @@ class ContentGenerationController extends Controller
         $sub = $business->subscription;
         if ($sub && $sub->remainingCredits() < 1) {
             return ApiResponse::error('Monthly AI credit limit reached. Please upgrade your subscription.', 402);
+        }
+
+        $mediaUrls = [];
+        if (! empty($validated['media_asset_uuids'])) {
+            $ttl = now()->addMinutes(30);
+            $assets = $business->mediaAssets()
+                ->whereIn('uuid', $validated['media_asset_uuids'])
+                ->get();
+            foreach ($assets as $asset) {
+                $mediaUrls[] = MediaController::resolveSignedUrl($asset, $ttl);
+            }
         }
 
         $profile = $business->profile;
@@ -80,6 +93,7 @@ class ContentGenerationController extends Controller
             'promotion_text' => $validated['promotion_text'] ?? $prompt,
             'price' => $validated['price'] ?? null,
             'duration_seconds' => (int) ($validated['duration_seconds'] ?? ($jobType === 'video' ? 30 : 10)),
+            'media_urls' => $mediaUrls,
             'headline' => $title,
         ];
 

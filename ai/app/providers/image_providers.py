@@ -1,6 +1,7 @@
+import os
 import textwrap
 from typing import Any
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.providers.base import ImageProvider
 
@@ -22,9 +23,8 @@ def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 class PillowTemplatePosterProvider(ImageProvider):
     """
-    Deterministic poster composition using Pillow.
-    Renders brand colors, headlines, product prices, and promotional badges accurately
-    without relying on diffusion models for text rendering.
+    Deterministic ad & poster composition using Pillow.
+    Composites user-uploaded product/ad photos with gradient overlays, headlines, prices, and CTAs.
     """
 
     def generate_poster(self, context: dict[str, Any], output_path: str) -> dict[str, Any]:
@@ -36,22 +36,32 @@ class PillowTemplatePosterProvider(ImageProvider):
         accent_color = brand_colors.get("accent", "#38BDF8")
         text_color = brand_colors.get("text", "#F8FAFC")
 
-        img = Image.new("RGB", (width, height), color=bg_color)
+        bg_image_path = context.get("background_image_path")
+        if bg_image_path and os.path.isfile(bg_image_path):
+            with Image.open(bg_image_path) as src:
+                base = ImageOps.fit(src.convert("RGB"), (width, height), method=Image.Resampling.LANCZOS)
+            overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            ov_draw = ImageDraw.Draw(overlay)
+            # Top & bottom dark gradient scrims for crisp ad typography
+            for y in range(height):
+                if y < int(height * 0.28):
+                    alpha = int(190 * (1 - y / (height * 0.28)))
+                elif y > int(height * 0.45):
+                    alpha = int(225 * ((y - height * 0.45) / (height * 0.55)))
+                else:
+                    alpha = 35
+                ov_draw.line([(0, y), (width, y)], fill=(10, 15, 30, alpha))
+            img = Image.alpha_composite(base.convert("RGBA"), overlay).convert("RGB")
+        else:
+            img = Image.new("RGB", (width, height), color=bg_color)
+
         draw = ImageDraw.Draw(img)
 
-        # Header accent bar
-        draw.rectangle([(0, 0), (width, 24)], fill=accent_color)
+        # Top accent bar
+        draw.rectangle([(0, 0), (width, 18)], fill=accent_color)
 
-        # Card container
-        margin = 72
-        draw.rounded_rectangle(
-            [(margin, margin + 40), (width - margin, height - margin)],
-            radius=32,
-            outline=accent_color,
-            width=4,
-        )
-
-        font_large = _load_font(54)
+        margin = 64
+        font_large = _load_font(56)
         font_medium = _load_font(36)
         font_small = _load_font(28)
 
@@ -60,40 +70,46 @@ class PillowTemplatePosterProvider(ImageProvider):
         offer = str(context.get("promotion_text") or "")
         price = context.get("price")
         currency = str(context.get("currency") or "USD")
-        cta = str(context.get("cta") or "Learn More Today")
+        cta = str(context.get("cta") or "Shop Now")
 
-        # Business badge
-        draw.text((margin + 48, margin + 96), business_name, fill=accent_color, font=font_small)
+        # Top brand pill
+        draw.rounded_rectangle(
+            [(margin, margin), (min(width - margin, margin + 520), margin + 58)],
+            radius=28,
+            fill=(15, 23, 42),
+            outline=accent_color,
+            width=3,
+        )
+        draw.text((margin + 24, margin + 14), business_name[:28], fill=accent_color, font=font_small)
 
-        # Wrapped headline
-        y_cursor = margin + 180
-        for line in textwrap.wrap(headline, width=24)[:4]:
-            draw.text((margin + 48, y_cursor), line, fill=text_color, font=font_large)
-            y_cursor += 72
+        # Lower-third ad headline & CTA block
+        y_cursor = int(height * 0.54) if (bg_image_path and os.path.isfile(bg_image_path)) else (margin + 140)
+        for line in textwrap.wrap(headline, width=22)[:3]:
+            draw.text((margin, y_cursor), line, fill=text_color, font=font_large)
+            y_cursor += 68
 
-        # Price / Offer pill
         if price is not None:
             price_label = f"{currency} {price}"
             draw.rounded_rectangle(
-                [(margin + 48, y_cursor + 32), (margin + 360, y_cursor + 112)],
-                radius=20,
+                [(margin, y_cursor + 16), (margin + 320, y_cursor + 88)],
+                radius=18,
                 fill=accent_color,
             )
-            draw.text((margin + 76, y_cursor + 52), price_label, fill="#0F172A", font=font_medium)
-            y_cursor += 140
+            draw.text((margin + 28, y_cursor + 32), price_label, fill="#0F172A", font=font_medium)
+            y_cursor += 108
 
         if offer:
             for line in textwrap.wrap(offer, width=36)[:3]:
-                draw.text((margin + 48, y_cursor + 20), line, fill=text_color, font=font_medium)
-                y_cursor += 48
+                draw.text((margin, y_cursor + 10), line, fill=text_color, font=font_medium)
+                y_cursor += 46
 
-        # Footer CTA
+        # Footer CTA button
         draw.rounded_rectangle(
-            [(margin + 48, height - margin - 130), (width - margin - 48, height - margin - 48)],
-            radius=16,
+            [(margin, height - margin - 96), (width - margin, height - margin - 14)],
+            radius=20,
             fill=accent_color,
         )
-        draw.text((margin + 80, height - margin - 108), cta, fill="#0F172A", font=font_medium)
+        draw.text((margin + 36, height - margin - 76), cta, fill="#0F172A", font=font_medium)
 
         img.save(output_path, format="PNG", optimize=True)
 
