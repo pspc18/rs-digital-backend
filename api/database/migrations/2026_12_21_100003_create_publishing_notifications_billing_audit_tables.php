@@ -30,7 +30,7 @@ return new class extends Migration
             $table->foreignId('content_item_id')->constrained()->cascadeOnDelete();
             $table->string('platform_post_id', 160)->index();
             $table->string('permalink', 512)->nullable();
-            $table->json('metrics')->nullable();
+            $table->longText('metrics')->nullable();
             $table->timestamp('published_at');
             $table->timestamps();
         });
@@ -60,7 +60,7 @@ return new class extends Migration
             $table->string('provider', 32)->index();
             $table->string('event_type', 80)->nullable();
             $table->boolean('signature_valid')->default(false);
-            $table->json('payload');
+            $table->longText('payload');
             $table->timestamp('processed_at')->nullable();
             $table->timestamps();
         });
@@ -73,7 +73,7 @@ return new class extends Migration
             $table->string('type', 64)->index();
             $table->string('title', 200);
             $table->text('body');
-            $table->json('data')->nullable();
+            $table->longText('data')->nullable();
             $table->timestamp('read_at')->nullable()->index();
             $table->timestamps();
         });
@@ -129,8 +129,8 @@ return new class extends Migration
             $table->string('action', 100)->index();
             $table->string('auditable_type', 120)->nullable();
             $table->unsignedBigInteger('auditable_id')->nullable();
-            $table->json('old_values')->nullable();
-            $table->json('new_values')->nullable();
+            $table->longText('old_values')->nullable();
+            $table->longText('new_values')->nullable();
             $table->string('ip_address', 45)->nullable();
             $table->timestamps();
 

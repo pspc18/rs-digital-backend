@@ -20,7 +20,7 @@ return new class extends Migration
             $table->timestamp('token_expires_at')->nullable()->index();
             $table->string('status', 24)->default('connected')->index(); // connected | expired | revoked | ineligible
             $table->text('eligibility_notes')->nullable();
-            $table->json('metadata')->nullable();
+            $table->longText('metadata')->nullable();
             $table->timestamps();
             $table->softDeletes();
 
@@ -48,8 +48,8 @@ return new class extends Migration
             $table->string('status', 24)->default('queued')->index(); // queued | processing | completed | failed | cancelled
             $table->unsignedTinyInteger('progress')->default(0);
             $table->string('idempotency_key', 128)->unique();
-            $table->json('input_payload');
-            $table->json('output_payload')->nullable();
+            $table->longText('input_payload');
+            $table->longText('output_payload')->nullable();
             $table->text('error_message')->nullable();
             $table->unsignedTinyInteger('attempts')->default(0);
             $table->timestamp('started_at')->nullable();
@@ -83,9 +83,9 @@ return new class extends Migration
             $table->foreignId('content_item_id')->constrained()->cascadeOnDelete();
             $table->unsignedInteger('version_number');
             $table->text('caption')->nullable();
-            $table->json('hashtags')->nullable();
+            $table->longText('hashtags')->nullable();
             $table->text('script_text')->nullable();
-            $table->json('metadata')->nullable();
+            $table->longText('metadata')->nullable();
             $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
             $table->timestamps();
 
@@ -119,7 +119,7 @@ return new class extends Migration
             $table->foreignId('reviewer_user_id')->constrained('users')->restrictOnDelete();
             $table->string('decision', 20)->index(); // approved | rejected
             $table->text('notes')->nullable();
-            $table->json('selected_platforms')->nullable();
+            $table->longText('selected_platforms')->nullable();
             $table->timestamp('decided_at');
             $table->timestamps();
 

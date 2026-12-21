@@ -42,8 +42,8 @@ return new class extends Migration
             $table->string('brand_tone', 80)->default('professional');
             $table->string('primary_language', 16)->default('en');
             $table->string('website_url', 255)->nullable();
-            $table->json('brand_colors')->nullable();
-            $table->json('guidelines')->nullable();
+            $table->longText('brand_colors')->nullable();
+            $table->longText('guidelines')->nullable();
             $table->timestamps();
         });
 
