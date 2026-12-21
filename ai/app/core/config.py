@@ -15,11 +15,12 @@ class Settings(BaseSettings):
     google_ai_api_key: str = ""
     gemini_api_key: str = ""
     gemini_text_model: str = "gemini-2.5-flash"
+    gemini_video_model: str = "veo-2.0-generate-001"
 
     ai_default_text_provider: str = "gemini"
     ai_default_image_provider: str = "pillow_template"
-    ai_default_video_provider: str = "ffmpeg_slideshow"
-    ai_default_voice_provider: str = "local_tts"
+    ai_default_video_provider: str = "gemini_veo"
+    ai_default_voice_provider: str = "edge_tts"
 
     # S3-Compatible Storage
     aws_access_key_id: str = ""
