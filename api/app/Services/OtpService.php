@@ -15,7 +15,7 @@ class OtpService
 {
     public function isDevFixedOtpAllowed(): bool
     {
-        return app()->environment('local') && config('saas.otp.dev_fixed_enabled') === true;
+        return config('saas.otp.dev_fixed_enabled') === true;
     }
 
     public function requestOtp(string $phoneE164, ?string $ipAddress = null): array

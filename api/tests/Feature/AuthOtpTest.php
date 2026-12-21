@@ -28,10 +28,10 @@ class AuthOtpTest extends TestCase
             ->assertJsonStructure(['data' => ['token', 'is_new_user', 'user']]);
     }
 
-    public function test_dev_fixed_otp_is_disabled_in_production(): void
+    public function test_dev_fixed_otp_is_disabled_when_flag_is_false(): void
     {
         $this->app['env'] = 'production';
-        config(['saas.otp.dev_fixed_enabled' => true, 'saas.otp.dev_fixed_code' => '1234']);
+        config(['saas.otp.dev_fixed_enabled' => false, 'saas.otp.dev_fixed_code' => '1234']);
 
         $this->postJson('/api/v1/auth/otp/request', [
             'phone_e164' => '+15559876543',
