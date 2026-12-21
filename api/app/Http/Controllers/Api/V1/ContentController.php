@@ -44,6 +44,11 @@ class ContentController extends Controller
 
         $content->load(['currentVersion', 'versions', 'mediaAssets', 'approvals.reviewer:id,uuid,name', 'platforms.socialAccount']);
 
+        $jobError = null;
+        if ($content->generation_job_id) {
+            $jobError = \App\Models\GenerationJob::where('id', $content->generation_job_id)->value('error_message');
+        }
+
         $ttl = now()->addMinutes((int) config('saas.media.signed_url_ttl_minutes', 30));
         $mediaUrls = $content->mediaAssets->map(function ($asset) use ($ttl) {
             return [
@@ -56,6 +61,7 @@ class ContentController extends Controller
 
         $payload = $content->toArray();
         $payload['media_urls'] = $mediaUrls;
+        $payload['error_message'] = $jobError;
 
         return ApiResponse::success($payload);
     }

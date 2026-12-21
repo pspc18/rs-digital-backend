@@ -5,6 +5,21 @@ from PIL import Image, ImageDraw, ImageFont
 from app.providers.base import ImageProvider
 
 
+def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    for path in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ):
+        try:
+            return ImageFont.truetype(path, size=size)
+        except Exception:
+            pass
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
 class PillowTemplatePosterProvider(ImageProvider):
     """
     Deterministic poster composition using Pillow.
@@ -36,9 +51,9 @@ class PillowTemplatePosterProvider(ImageProvider):
             width=4,
         )
 
-        font_large = ImageFont.load_default(size=54)
-        font_medium = ImageFont.load_default(size=36)
-        font_small = ImageFont.load_default(size=28)
+        font_large = _load_font(54)
+        font_medium = _load_font(36)
+        font_small = _load_font(28)
 
         business_name = str(context.get("business_name", "RS Digital Brand")).upper()
         headline = str(context.get("headline") or context.get("product_name") or "Special Promotion")

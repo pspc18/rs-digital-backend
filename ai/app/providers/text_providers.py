@@ -87,24 +87,30 @@ class GeminiTextProvider(TextProvider):
             f"{settings.gemini_text_model}:generateContent?key={api_key}"
         )
 
-        response = httpx.post(
-            url,
-            json={
-                "system_instruction": {"parts": [{"text": system_instruction}]},
-                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                "generationConfig": {
-                    "temperature": 0.7,
-                    "responseMimeType": "application/json",
+        try:
+            response = httpx.post(
+                url,
+                json={
+                    "system_instruction": {"parts": [{"text": system_instruction}]},
+                    "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                    "generationConfig": {
+                        "temperature": 0.7,
+                        "responseMimeType": "application/json",
+                    },
                 },
-            },
-            timeout=30.0,
-        )
-        response.raise_for_status()
-        body = response.json()
-        raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
-        data = json.loads(raw_text)
-        data["provider"] = "gemini"
-        return data
+                timeout=30.0,
+            )
+            response.raise_for_status()
+            body = response.json()
+            raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
+            data = json.loads(raw_text)
+            data["provider"] = "gemini"
+            return data
+        except Exception as exc:
+            # Graceful fallback so video/banner generation still succeeds if Gemini key/quota fails
+            fallback = TemplateTextProvider().generate(context)
+            fallback["gemini_warning"] = f"{type(exc).__name__}: {exc}"
+            return fallback
 
 
 def get_text_provider(name: str | None = None) -> TextProvider:
