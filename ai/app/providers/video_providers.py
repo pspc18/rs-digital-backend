@@ -7,6 +7,7 @@ import httpx
 
 from app.core.config import settings
 from app.providers.base import VideoProvider
+from app.providers.prompt_builder import build_veo_ad_prompt
 
 
 class GeminiVeoVideoProvider(VideoProvider):
@@ -21,19 +22,7 @@ class GeminiVeoVideoProvider(VideoProvider):
         if not api_key:
             return FFmpegSlideshowVideoProvider().assemble(context, output_path)
 
-        business_name = str(context.get("business_name") or "Brand")
-        category = str(context.get("category") or "Business")
-        user_prompt = str(context.get("prompt") or context.get("headline") or "")
-        offer = str(context.get("promotion_text") or "")
-        script = str(context.get("script_text") or "")
-
-        veo_prompt = (
-            f"Vertical 9:16 high-energy Instagram Reels promotional ad for '{business_name}' ({category}). "
-            f"{user_prompt}. "
-            + (f"Offer/Headline: {offer}. " if offer else "")
-            + (f"Voiceover/Script: {script}. " if script else "")
-            + "Dynamic camera movement, crisp commercial lighting, upbeat background music, clean bold text overlays in center safe zone."
-        ).strip()
+        veo_prompt = build_veo_ad_prompt(context)
 
         try:
             from google import genai

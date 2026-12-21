@@ -41,7 +41,10 @@ class EdgeTTSVoiceProvider(VoiceProvider):
         import edge_tts
 
         lang = str(context.get("primary_language", "en")).lower()
-        voice = "en-IN-NeerjaNeural" if lang.startswith("hi") or "india" in str(context.get("location", "")).lower() else "en-US-AriaNeural"
+        is_hindi = lang.startswith("hi") or any(
+            w in text.lower() for w in ("hai", "mein", "sardi", "garmi", "aaj hi", "chal rahi", "chunein")
+        )
+        voice = "hi-IN-SwaraNeural" if is_hindi else "en-US-AriaNeural"
         voice = str(context.get("voice_name") or voice)
 
         mp3_path = output_path if output_path.endswith(".mp3") else os.path.splitext(output_path)[0] + ".mp3"

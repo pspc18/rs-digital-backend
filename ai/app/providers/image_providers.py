@@ -3,7 +3,9 @@ import textwrap
 from typing import Any
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from app.core.config import settings
 from app.providers.base import ImageProvider
+from app.providers.prompt_builder import build_imagen_banner_prompt
 
 
 def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -122,5 +124,47 @@ class PillowTemplatePosterProvider(ImageProvider):
         }
 
 
+class GoogleImagenPosterProvider(ImageProvider):
+    """Generates commercial ad banners via Google Imagen API (`google-genai` SDK) with Pillow fallback."""
+
+    def generate_poster(self, context: dict[str, Any], output_path: str) -> dict[str, Any]:
+        api_key = settings.active_gemini_key
+        if not api_key:
+            return PillowTemplatePosterProvider().generate_poster(context, output_path)
+
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=api_key)
+            prompt = build_imagen_banner_prompt(context)
+            result = client.models.generate_images(
+                model=settings.gemini_image_model,
+                prompt=prompt,
+                config=types.GenerateImagesConfig(
+                    number_of_images=1,
+                    aspect_ratio="1:1",
+                    person_generation="allow_adult",
+                ),
+            )
+            generated_image = result.generated_images[0]
+            generated_image.image.save(output_path)
+
+            return {
+                "provider": "gemini_imagen",
+                "model": settings.gemini_image_model,
+                "width": 1024,
+                "height": 1024,
+                "mime_type": "image/png",
+                "output_path": output_path,
+            }
+        except Exception as exc:
+            fallback = PillowTemplatePosterProvider().generate_poster(context, output_path)
+            fallback["imagen_warning"] = f"{type(exc).__name__}: {exc}"
+            return fallback
+
+
 def get_image_provider(name: str | None = None) -> ImageProvider:
+    if (name or settings.ai_default_image_provider) == "gemini_imagen" and settings.active_gemini_key:
+        return GoogleImagenPosterProvider()
     return PillowTemplatePosterProvider()
