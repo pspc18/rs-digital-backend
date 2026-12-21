@@ -1,5 +1,5 @@
 from celery.result import AsyncResult
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.schemas import JobStatusResponse, JobSubmissionRequest, JobSubmissionResponse
 from app.core.security import verify_internal_signature
@@ -30,11 +30,18 @@ def health() -> dict[str, str]:
 )
 def submit_job(req: JobSubmissionRequest) -> JobSubmissionResponse:
     queue = QUEUE_MAP[req.job_type]
-    task = process_generation_job.apply_async(
-        args=[req.model_dump()],
-        queue=queue,
-        task_id=req.job_uuid,
-    )
+    try:
+        task = process_generation_job.apply_async(
+            args=[req.model_dump()],
+            queue=queue,
+            task_id=req.job_uuid,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Celery broker dispatch failed: {type(exc).__name__}: {exc}",
+        ) from exc
+
     return JobSubmissionResponse(
         job_uuid=req.job_uuid,
         queue=queue,

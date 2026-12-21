@@ -1,3 +1,5 @@
+import os
+import tempfile
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -6,8 +8,8 @@ class Settings(BaseSettings):
 
     app_env: str = "local"
     ai_internal_secret: str = "change_me_hmac_shared_secret_32chars_min"
-    celery_broker_url: str = "redis://localhost:6379/1"
-    celery_result_backend: str = "redis://localhost:6379/2"
+    celery_broker_url: str = "redis://127.0.0.1:6379/1"
+    celery_result_backend: str = "redis://127.0.0.1:6379/2"
 
     # External AI Providers (optional; fallback to deterministic local providers)
     openai_api_key: str = ""
@@ -25,7 +27,7 @@ class Settings(BaseSettings):
     aws_bucket: str = "rs-digital-media"
     aws_endpoint: str = ""
 
-    tmp_dir: str = "/app/tmp"
+    tmp_dir: str = os.path.join(tempfile.gettempdir(), "rs_digital_ai")
 
 
 settings = Settings()
